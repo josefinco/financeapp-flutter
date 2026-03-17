@@ -16,6 +16,7 @@ class UserProfile with _$UserProfile {
     String? fcmToken,
     required bool notificationsEnabled,
     @JsonKey(defaultValue: 8) @Default(8) int notificationHour,
+    String? phone,
     required DateTime createdAt,
     required DateTime updatedAt,
   }) = _UserProfile;

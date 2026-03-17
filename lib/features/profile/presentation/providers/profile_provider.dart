@@ -50,4 +50,9 @@ class ProfileNotifier extends _$ProfileNotifier {
   Future<UserProfile?> setNotificationHour(int hour) async {
     return updateProfile({'notification_hour': hour});
   }
+
+  // Phone removal is out of scope; use updateProfile({'phone': null}) directly if needed.
+  Future<UserProfile?> setPhone(String phone) async {
+    return updateProfile({'phone': phone});
+  }
 }

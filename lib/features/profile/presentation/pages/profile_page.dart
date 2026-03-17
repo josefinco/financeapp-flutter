@@ -1,10 +1,13 @@
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:mask_text_input_formatter/mask_text_input_formatter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 
@@ -119,6 +122,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                           ),
                         ),
                       ),
+                      _Divider(isDark: isDark),
+                      _PhoneTile(isDark: isDark),
                       _Divider(isDark: isDark),
                       _SettingsTile(
                         icon: Icons.lock_outline_rounded,
@@ -945,6 +950,233 @@ class _Divider extends StatelessWidget {
       indent: 66,
       endIndent: 16,
       color: isDark ? Colors.white10 : Colors.grey.shade100,
+    );
+  }
+}
+
+// ─── Phone tile ───────────────────────────────────────────────────────────────
+
+class _PhoneTile extends ConsumerWidget {
+  final bool isDark;
+  const _PhoneTile({required this.isDark});
+
+  static String? _formatPhone(String? raw) {
+    if (raw == null || raw.length != 11) return raw;
+    return '(${raw.substring(0, 2)}) ${raw.substring(2, 7)}-${raw.substring(7)}';
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profileAsync = ref.watch(profileProvider);
+    final phone = profileAsync.valueOrNull?.phone;
+    final formatted = _formatPhone(phone);
+    final isLoading = ref.watch(profileNotifierProvider).isLoading;
+
+    return _SettingsTile(
+      icon: Icons.phone_outlined,
+      iconColor: const Color(0xFF4CAF50),
+      label: 'Telefone',
+      showArrow: !isLoading,
+      trailing: isLoading
+          ? const SizedBox(
+              width: 18, height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Text(
+              formatted ?? 'Não cadastrado',
+              style: TextStyle(
+                fontSize: 13,
+                color: formatted != null
+                    ? (isDark ? Colors.white54 : Colors.grey.shade500)
+                    : (isDark ? Colors.white30 : Colors.grey.shade400),
+              ),
+            ),
+      onTap: isLoading
+          ? null
+          : () async {
+              final controller = TextEditingController(
+                text: formatted ?? '',
+              );
+              await showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                useSafeArea: true,
+                backgroundColor: Colors.transparent,
+                builder: (_) => _EditPhoneSheet(controller: controller),
+              );
+            },
+    );
+  }
+}
+
+// ─── Edit Phone Sheet ─────────────────────────────────────────────────────────
+
+class _EditPhoneSheet extends ConsumerStatefulWidget {
+  final TextEditingController controller;
+  const _EditPhoneSheet({required this.controller});
+
+  @override
+  ConsumerState<_EditPhoneSheet> createState() => _EditPhoneSheetState();
+}
+
+class _EditPhoneSheetState extends ConsumerState<_EditPhoneSheet> {
+  late final MaskTextInputFormatter _phoneMask;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // initialText seeds the formatter's internal state so getUnmaskedText()
+    // returns the correct digits even if the user taps "Salvar" without editing.
+    _phoneMask = MaskTextInputFormatter(
+      mask: '(##) #####-####',
+      filter: {'#': RegExp(r'[0-9]')},
+      initialText: widget.controller.text,
+    );
+  }
+
+  Future<void> _save(BuildContext context) async {
+    final rawDigits = _phoneMask.getUnmaskedText();
+
+    if (widget.controller.text.trim().isEmpty) {
+      AppFeedback.showError(context, 'Informe seu número de telefone.');
+      return;
+    }
+    if (rawDigits.length < 11) {
+      AppFeedback.showError(context, 'Número de telefone incompleto.');
+      return;
+    }
+
+    setState(() => _saving = true);
+    final updated =
+        await ref.read(profileNotifierProvider.notifier).setPhone(rawDigits);
+    if (!mounted) return;
+
+    if (updated == null) {
+      setState(() => _saving = false);
+      // updateProfile stores the original exception in AsyncError — read it here.
+      final error = ref.read(profileNotifierProvider).error;
+      final is409 = error is DioException &&
+          error.response?.statusCode == 409;
+      AppFeedback.showError(
+        context,
+        is409
+            ? 'Número já cadastrado em outra conta.'
+            : 'Erro ao salvar. Tente novamente.',
+      );
+      return;
+    }
+
+    Navigator.of(context).pop();
+    AppFeedback.showSuccess(context, 'Telefone atualizado!');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: Container(
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF171720) : Colors.white,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Handle
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: isDark ? Colors.white24 : Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            const Text(
+              'Telefone (WhatsApp)',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Usado pelo assistente financeiro via WhatsApp.',
+              style: TextStyle(
+                fontSize: 13,
+                color: isDark ? Colors.white54 : Colors.grey.shade500,
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            TextField(
+              controller: widget.controller,
+              keyboardType: TextInputType.phone,
+              inputFormatters: [_phoneMask],
+              autofocus: true,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+              decoration: InputDecoration(
+                hintText: '(11) 91234-5678',
+                prefixIcon: const Icon(Icons.phone_outlined, size: 20),
+                filled: true,
+                fillColor: isDark
+                    ? const Color(0xFF0D0D0F)
+                    : Colors.grey.shade50,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none,
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(
+                    color: AppTheme.incomeColor,
+                    width: 1.5,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            GestureDetector(
+              onTap: _saving ? null : () => _save(context),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                width: double.infinity,
+                height: 52,
+                decoration: BoxDecoration(
+                  gradient: _saving
+                      ? null
+                      : const LinearGradient(
+                          colors: [Color(0xFF1B6B45), Color(0xFF1A3A5C)],
+                        ),
+                  color: _saving ? Colors.grey.shade200 : null,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Center(
+                  child: _saving
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text(
+                          'Salvar',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
