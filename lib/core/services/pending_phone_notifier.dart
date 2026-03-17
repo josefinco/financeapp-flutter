@@ -23,33 +23,45 @@ class PendingPhoneNotifier extends ChangeNotifier {
 
   final FlutterSecureStorage _storage;
 
+  static const _androidOptions = AndroidOptions(encryptedSharedPreferences: true);
+
   PendingPhoneNotifier({FlutterSecureStorage? storage})
-      : _storage = storage ?? const FlutterSecureStorage();
+      : _storage = storage ?? const FlutterSecureStorage(aOptions: _androidOptions);
 
   String? _pendingPhone;
   String? get pendingPhone => _pendingPhone;
 
   Future<void> init() async {
-    final phone  = await _storage.read(key: _phoneKey);
-    final expiry = await _storage.read(key: _expiryKey);
+    try {
+      final phone  = await _storage.read(key: _phoneKey);
+      final expiry = await _storage.read(key: _expiryKey);
 
-    if (phone != null && expiry != null) {
-      final expiryDate = DateTime.tryParse(expiry);
-      if (expiryDate != null && DateTime.now().isBefore(expiryDate)) {
-        _pendingPhone = phone;
-      } else {
-        await _clear();
+      if (phone != null && expiry != null) {
+        final expiryDate = DateTime.tryParse(expiry);
+        if (expiryDate != null && DateTime.now().isBefore(expiryDate)) {
+          _pendingPhone = phone;
+        } else {
+          await _clear();
+        }
       }
+    } catch (_) {
+      // Storage unavailable — treat as no pending phone; GoRouter won't stall.
+    } finally {
+      notifyListeners();
     }
-    notifyListeners();
   }
 
   Future<void> savePending(String rawDigits) async {
     final expiry =
         DateTime.now().add(const Duration(days: 7)).toIso8601String();
-    await _storage.write(key: _phoneKey,  value: rawDigits);
-    await _storage.write(key: _expiryKey, value: expiry);
-    _pendingPhone = rawDigits;
+    try {
+      await _storage.write(key: _phoneKey,  value: rawDigits);
+      await _storage.write(key: _expiryKey, value: expiry);
+      _pendingPhone = rawDigits;
+    } catch (_) {
+      await _clear(); // roll back any partial write
+      rethrow;
+    }
     notifyListeners();
   }
 
