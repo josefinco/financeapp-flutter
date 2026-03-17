@@ -5,6 +5,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/services/biometric_service.dart';
+import 'package:flutter/services.dart';
+import 'package:mask_text_input_formatter/mask_text_input_formatter.dart';
+import '../../../../core/services/pending_phone_notifier.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
@@ -22,6 +25,12 @@ class _LoginPageState extends ConsumerState<LoginPage>
   bool _isSignUp            = false;
   String? _error;
   String? _success;
+
+  final _phoneController = TextEditingController();
+  final _phoneMask = MaskTextInputFormatter(
+    mask: '(##) #####-####',
+    filter: {'#': RegExp(r'[0-9]')},
+  );
 
   // Biometria
   bool _biometricAvailable    = false;
@@ -62,6 +71,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
     _animCtrl.dispose();
     _emailController.dispose();
     _passwordController.dispose();
+    _phoneController.dispose();
     super.dispose();
   }
 
@@ -176,7 +186,13 @@ class _LoginPageState extends ConsumerState<LoginPage>
             ),
             child: Row(
               children: [
-                _TabButton(label: 'Entrar', selected: !_isSignUp, onTap: () => setState(() { _isSignUp = false; _error = null; _success = null; })),
+                _TabButton(label: 'Entrar', selected: !_isSignUp, onTap: () => setState(() {
+                  _isSignUp = false;
+                  _error = null;
+                  _success = null;
+                  _phoneController.clear();
+                  _phoneMask.clear();
+                })),
                 _TabButton(label: 'Criar conta', selected: _isSignUp, onTap: () => setState(() { _isSignUp = true; _error = null; _success = null; })),
               ],
             ),
@@ -208,6 +224,18 @@ class _LoginPageState extends ConsumerState<LoginPage>
               onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
             ),
           ),
+
+          // Phone — only shown in sign-up tab
+          if (_isSignUp) ...[
+            const SizedBox(height: 14),
+            _buildTextField(
+              controller: _phoneController,
+              label: 'Telefone (WhatsApp)',
+              icon: Icons.phone_outlined,
+              keyboardType: TextInputType.phone,
+              inputFormatters: [_phoneMask],
+            ),
+          ],
 
           // ── Esqueci minha senha (apenas na aba "Entrar") ─────────────────
           if (!_isSignUp) ...[
@@ -372,11 +400,13 @@ class _LoginPageState extends ConsumerState<LoginPage>
     TextInputType? keyboardType,
     bool obscureText = false,
     Widget? suffix,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     return TextField(
       controller: controller,
       keyboardType: keyboardType,
       obscureText: obscureText,
+      inputFormatters: inputFormatters,
       style: const TextStyle(color: Colors.white, fontSize: 15),
       decoration: InputDecoration(
         labelText: label,
@@ -504,6 +534,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
   Future<void> _signUp() async {
     final email    = _emailController.text.trim();
     final password = _passwordController.text;
+    final rawPhone = _phoneMask.getUnmaskedText();
 
     if (email.isEmpty || !email.contains('@')) {
       setState(() => _error = 'Informe um e-mail válido.');
@@ -511,6 +542,14 @@ class _LoginPageState extends ConsumerState<LoginPage>
     }
     if (password.length < 6) {
       setState(() => _error = 'A senha deve ter pelo menos 6 caracteres.');
+      return;
+    }
+    if (_phoneController.text.trim().isEmpty) {
+      setState(() => _error = 'Informe seu número de telefone.');
+      return;
+    }
+    if (rawPhone.length < 11) {
+      setState(() => _error = 'Número de telefone incompleto.');
       return;
     }
 
@@ -521,6 +560,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
         password: password,
         emailRedirectTo: 'moneta://login-callback',
       );
+      await ref.read(pendingPhoneNotifierProvider).savePending(rawPhone);
       setState(() => _success = 'Verifique seu e-mail para confirmar o cadastro.');
     } on AuthException catch (e) {
       setState(() => _error = e.message);
