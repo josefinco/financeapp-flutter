@@ -19,6 +19,8 @@ import '../../features/budgets/presentation/pages/budgets_page.dart';
 import '../../features/notifications/presentation/pages/notifications_page.dart';
 import '../../features/profile/presentation/pages/profile_page.dart';
 import '../../features/wallets/presentation/pages/wallets_page.dart';
+import '../../core/services/pending_phone_notifier.dart';
+import '../../features/onboarding/presentation/pages/onboarding_page.dart';
 
 part 'app_router.g.dart';
 
@@ -57,11 +59,12 @@ final authChangeNotifierProvider = Provider<_AuthChangeNotifier>((ref) {
 
 @riverpod
 GoRouter appRouter(AppRouterRef ref) {
-  final authNotifier = ref.watch(authChangeNotifierProvider);
+  final authNotifier    = ref.watch(authChangeNotifierProvider);
+  final pendingNotifier = ref.watch(pendingPhoneNotifierProvider);
 
   return GoRouter(
     initialLocation: '/',
-    refreshListenable: authNotifier,
+    refreshListenable: Listenable.merge([authNotifier, pendingNotifier]),
     redirect: (context, state) {
       if (!isBackendAvailable) return null;
 
@@ -80,6 +83,13 @@ GoRouter appRouter(AppRouterRef ref) {
 
       if (!isAuth && loc != '/login') return '/login';
       if (isAuth  && loc == '/login') return '/';
+
+      // Onboarding guard
+      if (isAuth && loc != '/onboarding' && pendingNotifier.pendingPhone != null) {
+        return '/onboarding';
+      }
+      if (loc == '/onboarding') return null;
+
       return null;
     },
     routes: [
@@ -101,6 +111,7 @@ GoRouter appRouter(AppRouterRef ref) {
       GoRoute(path: '/profile',         builder: (_, __) => const ProfilePage()),
       GoRoute(path: '/login',           builder: (_, __) => const LoginPage()),
       GoRoute(path: '/reset-password',  builder: (_, __) => const ResetPasswordPage()),
+      GoRoute(path: '/onboarding',      builder: (_, __) => const OnboardingPage()),
     ],
   );
 }
